@@ -7,6 +7,12 @@ const picture = (images, size) => {
 const art = (images) => ({ small: picture(images, 120), large: picture(images, 600) });
 const names = (artists) => (artists || []).map((artist) => artist.name).filter(Boolean).join(", ");
 
+function shuffled(list) {
+  const out = [...list];
+  for (let i = out.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [out[i], out[j]] = [out[j], out[i]]; }
+  return out;
+}
+
 export const toTrack = (track) => track?.uri ? {
   kind: "track", id: track.id ?? null, uri: track.uri, title: track.name || "Untitled",
   artist: names(track.artists) || track.show?.name || "", album: track.album?.name || "",
@@ -41,17 +47,30 @@ export function createLibrary({ api }) {
     albums: () => page("/me/albums", { limit: 50 }, (row) => toAlbum(row?.album)),
     recent: () => page("/me/player/recently-played", { limit: 50 }, (row) => toTrack(row?.track)),
     playlistTracks: (id) => page(`/playlists/${encodeURIComponent(id)}/items`, { limit: 50 }, (row) => toTrack(row?.item || row?.track)),
-    async albumTracks(album) {
-      const result = await page(`/albums/${encodeURIComponent(album.id)}/tracks`, { limit: 50 }, (row) => {
+    playlist: async (id) => toPlaylist(await api.get(`/playlists/${encodeURIComponent(id)}`)),
+    album: async (id) => toAlbum(await api.get(`/albums/${encodeURIComponent(id)}`)),
+    artist: async (id) => toArtist(await api.get(`/artists/${encodeURIComponent(id)}`)),
+    artistAlbums: (id) => page(`/artists/${encodeURIComponent(id)}/albums`, { limit: 10, include_groups: "album,single" }, toAlbum),
+    // Up to `most` songs from random places in the saved songs, already in random order.
+    async wander(most = 100) {
+      const at = (offset) => page("/me/tracks", { limit: 50, offset }, (row) => toTrack(row?.track));
+      const first = await at(0);
+      const pages = shuffled(Array.from({ length: Math.ceil((first.total || 0) / 50) }, (_, i) => i)).slice(0, Math.ceil(most / 50));
+      const picked = await Promise.all(pages.map((n) => (n === 0 ? first : at(n * 50))));
+      return shuffled(picked.flatMap((p) => p.items).filter((track) => track.playable)).slice(0, most);
+    },
+    albumTracks: (album) => page(`/albums/${encodeURIComponent(album.id)}/tracks`, { limit: 50 }, (row) => {
         const track = toTrack(row);
         return track && { ...track, art: album.art, album: album.title }; // album rows arrive without artwork
-      });
-      return result;
-    },
+      }),
     async search(text) {
       const json = await api.get("/search", { q: text, type: "track,album,artist,playlist", limit: 10 }); // 10 is Spotify's maximum
       const list = (group, convert) => (json[group]?.items || []).map(convert).filter(Boolean);
       return { tracks: list("tracks", toTrack), albums: list("albums", toAlbum), artists: list("artists", toArtist), playlists: list("playlists", toPlaylist) };
+    },
+    async searchMore(text, group, offset) {
+      const [type, convert] = { tracks: ["track", toTrack], albums: ["album", toAlbum], artists: ["artist", toArtist], playlists: ["playlist", toPlaylist] }[group];
+      return ((await api.get("/search", { q: text, type, limit: 10, offset }))[group]?.items || []).map(convert).filter(Boolean);
     },
     isSaved: async (uri) => (await api.get("/me/library/contains", { uris: uri }))?.[0] === true,
     setSaved: (uri, saved) => saved ? api.put("/me/library", { uris: uri }) : api.delete("/me/library", { uris: uri }),

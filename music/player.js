@@ -8,7 +8,7 @@ export const IDLE = Object.freeze({
   status: "off",          // off | connecting | ready | remote | failed
   problem: null,          // premium | browser | blocked | null
   track: null, playing: false, position: 0, duration: 0, shuffle: false, repeat: "off",
-  device: null, sleep: null,
+  device: null, sleep: null, context: null, // context: address of the playlist, album or artist being played
 });
 
 export function createPlayer({ api, auth, name, loadSdk, now = Date.now, startTimeout = 12_000, pollEvery = 5_000 }) {
@@ -32,7 +32,7 @@ export function createPlayer({ api, auth, name, loadSdk, now = Date.now, startTi
     applyPlayback({
       status: "ready", problem: null, device: { id: hereId, name, here: true },
       track: toTrack(s.track_window?.current_track), playing: !s.paused, position: s.position, duration: s.duration,
-      shuffle: !!s.shuffle, repeat: REPEAT[s.repeat_mode] || "off",
+      shuffle: !!s.shuffle, repeat: REPEAT[s.repeat_mode] || "off", context: s.context?.uri || null,
     });
   }
 
@@ -43,7 +43,7 @@ export function createPlayer({ api, auth, name, loadSdk, now = Date.now, startTi
     applyPlayback({
       status: hereId ? "ready" : "remote", device: { id: s.device.id, name: s.device.name, here: s.device.id === hereId },
       track: toTrack(s.item), playing: !!s.is_playing, position: s.progress_ms || 0, duration: s.item?.duration_ms || 0,
-      shuffle: !!s.shuffle_state, repeat: s.repeat_state || "off",
+      shuffle: !!s.shuffle_state, repeat: s.repeat_state || "off", context: s.context?.uri || null,
     });
   }
   function startPolling() {
