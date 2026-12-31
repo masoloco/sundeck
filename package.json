@@ -1,0 +1,1 @@
+{ "private": true, "type": "module", "scripts": { "test": "node --test --test-force-exit --test-timeout=8000 tests/*.test.js" } }
